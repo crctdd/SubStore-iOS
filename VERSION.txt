@@ -1,0 +1,3 @@
+SubStore iOS 2.0.0
+Build 17
+Bundle ID: com.crctdd.substore

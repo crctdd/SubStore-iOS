@@ -1,0 +1,103 @@
+name: Build SubStore IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      frontend_ref:
+        description: 'Sub-Store-Front-End tag/branch'
+        required: false
+        default: '2.29.10'
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Enable Corepack
+        run: |
+          corepack enable
+          node --version
+          pnpm --version || true
+
+      - name: Build editor tools (native-editor-tools.js)
+        env:
+          FRONTEND_REF: ${{ github.event.inputs.frontend_ref || '2.29.10' }}
+        run: bash ./scripts/build_frontend.sh
+
+      - name: Verify editor tools
+        run: |
+          test -f SubStore/Resources/Web/native-editor-tools.js
+          find SubStore/Resources/Web -maxdepth 1 -type f
+
+      - name: Generate app icon variants
+        run: bash ./scripts/generate_app_icons.sh
+
+      - name: Verify app icon source
+        run: |
+          test -f SubStore/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+          sips -g pixelWidth -g pixelHeight SubStore/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+          cat SubStore/Assets.xcassets/AppIcon.appiconset/Contents.json
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Verify source Info.plist after project generation
+        run: bash ./scripts/verify_info_plist.sh SubStore/Info.plist "post-XcodeGen source plist"
+
+      - name: Build unsigned app
+        run: |
+          xcodebuild \
+            -project SubStore.xcodeproj \
+            -scheme SubStore \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Verify built app Info.plist
+        run: |
+          bash ./scripts/verify_info_plist.sh \
+            build/Build/Products/Release-iphoneos/SubStore.app/Info.plist \
+            "built app plist"
+
+      - name: Ensure editor tools exist inside app bundle
+        run: |
+          APP="build/Build/Products/Release-iphoneos/SubStore.app"
+          mkdir -p "$APP/Web"
+          rsync -a --delete SubStore/Resources/Web/ "$APP/Web/"
+          test -f "$APP/Web/native-editor-tools.js"
+          find "$APP/Web" -maxdepth 1 -type f
+
+      - name: Verify final app icon bundle
+        run: bash ./scripts/ensure_app_icon_bundle.sh
+
+      - name: Package IPA
+        run: bash ./scripts/package_ipa.sh
+
+      - name: Verify packaged IPA Info.plist
+        run: bash ./scripts/verify_info_plist.sh output/SubStore.ipa "packaged IPA plist"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubStore-IPA
+          path: |
+            output/SubStore.ipa
+            output/SubStore.ipa.sha256
+          if-no-files-found: error

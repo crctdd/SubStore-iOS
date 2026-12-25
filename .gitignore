@@ -1,0 +1,8 @@
+.build/
+.pnpm-store/
+build/
+output/
+SubStore.xcodeproj/
+SubStore/Resources/Web/*
+!SubStore/Resources/Web/.gitkeep
+.DS_Store
